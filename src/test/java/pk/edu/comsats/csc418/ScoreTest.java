@@ -16,7 +16,7 @@ class ScoreTest {
 
     @Test
     void scoreOfFive() {
-        assertEquals(57, calc.score(5)); // E1: deliberately wrong (correct value is 56)
+        assertEquals(56, calc.score(5));
     }
 
     @Test

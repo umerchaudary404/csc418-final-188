@@ -1,0 +1,145 @@
+---
+# Installs node_exporter and Prometheus as systemd services on this EC2 host.
+# Run:  ansible-playbook ansible/monitoring.yml
+- name: Monitoring for shopcalc-188
+  hosts: localhost
+  connection: local
+  become: true
+
+  vars:
+    node_exporter_version: "1.8.2"
+    prometheus_version: "2.53.0"
+    arch: "linux-amd64"            # t3.small is x86_64
+
+    scrape_interval: "20s"         # N = 188 -> 188 mod 3 = 2 -> 20s
+    cpu_threshold: 60              # 60 + 5 * (188 mod 4) = 60
+    app_port: 8188                 # 8000 + 188
+
+    scrape_targets:
+      - job: node
+        target: "localhost:9100"
+      - job: shopcalc
+        target: "localhost:{{ app_port }}"
+
+    prom_dir: /opt/prometheus-{{ prometheus_version }}.{{ arch }}
+    ne_dir: /opt/node_exporter-{{ node_exporter_version }}.{{ arch }}
+
+  tasks:
+    - name: Create system users
+      ansible.builtin.user:
+        name: "{{ item }}"
+        system: true
+        shell: /sbin/nologin
+        create_home: false
+      loop: [prometheus, node_exporter]
+
+    - name: Create Prometheus directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: prometheus
+        group: prometheus
+        mode: "0755"
+      loop: [/etc/prometheus, /var/lib/prometheus]
+
+    # ---------- node_exporter ----------
+    - name: Download node_exporter
+      ansible.builtin.get_url:
+        url: "https://github.com/prometheus/node_exporter/releases/download/v{{ node_exporter_version }}/node_exporter-{{ node_exporter_version }}.{{ arch }}.tar.gz"
+        dest: "/opt/node_exporter-{{ node_exporter_version }}.tar.gz"
+        mode: "0644"
+
+    - name: Unpack node_exporter
+      ansible.builtin.unarchive:
+        src: "/opt/node_exporter-{{ node_exporter_version }}.tar.gz"
+        dest: /opt
+        remote_src: true
+        creates: "{{ ne_dir }}/node_exporter"
+
+    - name: Install node_exporter binary
+      ansible.builtin.copy:
+        src: "{{ ne_dir }}/node_exporter"
+        dest: /usr/local/bin/node_exporter
+        remote_src: true
+        mode: "0755"
+      notify: Restart node_exporter
+
+    # ---------- Prometheus ----------
+    - name: Download Prometheus
+      ansible.builtin.get_url:
+        url: "https://github.com/prometheus/prometheus/releases/download/v{{ prometheus_version }}/prometheus-{{ prometheus_version }}.{{ arch }}.tar.gz"
+        dest: "/opt/prometheus-{{ prometheus_version }}.tar.gz"
+        mode: "0644"
+
+    - name: Unpack Prometheus
+      ansible.builtin.unarchive:
+        src: "/opt/prometheus-{{ prometheus_version }}.tar.gz"
+        dest: /opt
+        remote_src: true
+        creates: "{{ prom_dir }}/prometheus"
+
+    - name: Install prometheus and promtool binaries
+      ansible.builtin.copy:
+        src: "{{ prom_dir }}/{{ item }}"
+        dest: "/usr/local/bin/{{ item }}"
+        remote_src: true
+        mode: "0755"
+      loop: [prometheus, promtool]
+      notify: Restart prometheus
+
+    - name: Install alert rules (validated with promtool)
+      ansible.builtin.template:
+        src: templates/alert_rules.yml.j2
+        dest: /etc/prometheus/alert_rules.yml
+        owner: prometheus
+        group: prometheus
+        mode: "0644"
+        validate: /usr/local/bin/promtool check rules %s
+      notify: Restart prometheus
+
+    - name: Generate prometheus.yml from template (validated with promtool)
+      ansible.builtin.template:
+        src: templates/prometheus.yml.j2
+        dest: /etc/prometheus/prometheus.yml
+        owner: prometheus
+        group: prometheus
+        mode: "0644"
+        validate: /usr/local/bin/promtool check config %s
+      notify: Restart prometheus
+
+    # ---------- systemd ----------
+    - name: Install systemd unit files
+      ansible.builtin.copy:
+        src: "files/{{ item }}.service"
+        dest: "/etc/systemd/system/{{ item }}.service"
+        mode: "0644"
+      loop: [node_exporter, prometheus]
+      notify:
+        - Reload systemd
+        - Restart node_exporter
+        - Restart prometheus
+
+    - name: Flush handlers so units are loaded before starting
+      ansible.builtin.meta: flush_handlers
+
+    - name: Ensure services are enabled and running
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        state: started
+        enabled: true
+      loop: [node_exporter, prometheus]
+
+  handlers:
+    - name: Reload systemd
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+
+    - name: Restart node_exporter
+      ansible.builtin.systemd_service:
+        name: node_exporter
+        state: restarted
+
+    - name: Restart prometheus
+      ansible.builtin.systemd_service:
+        name: prometheus
+        state: restarted

@@ -1,0 +1,21 @@
+# {{ ansible_managed }}
+groups:
+  - name: shopcalc-188
+    rules:
+      - alert: AppDown
+        expr: up{job="shopcalc"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "shopcalc-188 is down"
+          description: "The app target on port {{ app_port }} has been unreachable for 1 minute."
+
+      - alert: HighCPU
+        expr: 100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[1m])) * 100) > {{ cpu_threshold }}
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU on {{ '{{' }} $labels.instance {{ '}}' }}"
+          description: "CPU usage has been above {{ cpu_threshold }}% for 1 minute."

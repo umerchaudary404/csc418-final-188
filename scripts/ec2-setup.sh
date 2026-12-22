@@ -19,7 +19,7 @@ sudo systemctl enable --now docker
 sudo usermod -aG docker ec2-user
 
 # 3. Jenkins (LTS)
-sudo wget -O /etc/yum.repos.d/jenkins.repo https://pkg.jenkins.io/redhat-stable/jenkins.repo
+sudo curl -fsSL -o /etc/yum.repos.d/jenkins.repo https://pkg.jenkins.io/redhat-stable/jenkins.repo
 sudo rpm --import https://pkg.jenkins.io/redhat-stable/jenkins.io-2023.key
 sudo dnf install -y jenkins
 sudo usermod -aG docker jenkins

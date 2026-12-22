@@ -3,7 +3,7 @@ package pk.edu.comsats.csc418;
 public class Calculator {
 
     /** Personal parameters for N = 188: K = (188 mod 9) + 2 = 10, C = 188 mod 13 = 6. */
-    public static final int K = 10;
+    public static final int K = 11;
     public static final int C = 6;
 
     public int add(int a, int b) {

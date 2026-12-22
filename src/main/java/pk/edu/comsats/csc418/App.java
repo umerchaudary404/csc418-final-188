@@ -18,10 +18,8 @@ public class App {
 
     public static void main(String[] args) throws IOException {
         String regNo = System.getenv().getOrDefault("REG_NO", "unknown");
-
         HttpServer server = HttpServer.create(new InetSocketAddress(8080), 0);
-        server.createContext("/", ex -> send(ex, "/", 200,
-                "ShopCalc - RegNo: " + regNo + "\n"));
+        server.createContext("/", ex -> send(ex, "/", 200, "ShopCalc - RegNo: " + regNo + "\n"));
         server.createContext("/health", ex -> send(ex, "/health", 200, "OK\n"));
         server.createContext("/add", ex -> calc(ex, "add"));
         server.createContext("/subtract", ex -> calc(ex, "subtract"));
@@ -29,9 +27,26 @@ public class App {
         server.createContext("/divide", ex -> calc(ex, "divide"));
         server.createContext("/metrics", App::metrics);
         server.createContext("/score", App::score);
-
         server.start();
         System.out.println("ShopCalc running on port 8080");
+    }
+
+    /** GET /score?x=N returns score(x); missing or non-numeric x returns HTTP 400. */
+    private static void score(HttpExchange ex) throws IOException {
+        Map<String, String> q = query(ex.getRequestURI().getRawQuery());
+        String raw = q.get("x");
+        if (raw == null || raw.isBlank()) {
+            send(ex, "/score", 400, "Error: missing parameter x\n");
+            return;
+        }
+        int x;
+        try {
+            x = Integer.parseInt(raw.trim());
+        } catch (NumberFormatException e) {
+            send(ex, "/score", 400, "Error: x must be an integer\n");
+            return;
+        }
+        send(ex, "/score", 200, CALC.score(x) + "\n");
     }
 
     private static void calc(HttpExchange ex, String op) throws IOException {
@@ -49,23 +64,6 @@ public class App {
             send(ex, path, 200, r + "\n");
         } catch (RuntimeException e) {
             send(ex, path, 400, "Error: " + e.getMessage() + "\n");
-        }
-    }
-
-    private static void score(HttpExchange ex) throws IOException {
-        try {
-            Map<String, String> q =
-                query(ex.getRequestURI().getRawQuery());
-
-            int x = Integer.parseInt(q.get("x"));
-
-            int result = 10 * x + 6;
-
-            send(ex, "/score", 200, result + "\n");
-
-        } catch (RuntimeException e) {
-            send(ex, "/score", 400,
-                "Error: " + e.getMessage() + "\n");
         }
     }
 
